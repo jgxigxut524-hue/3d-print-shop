@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - My 3D Prints</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .login-box { background: #fff; padding: 30px; border-radius: 12px; width: 100%; max-width: 400px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        h2 { text-align: center; margin-bottom: 20px; color: #333; }
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; font-size: 1em; }
+        button { width: 100%; padding: 12px; margin-top: 8px; border: none; border-radius: 6px; font-size: 1em; cursor: pointer; font-weight: bold; }
+        .btn-login { background: #667eea; color: #fff; }
+        .btn-login:hover { background: #5568d3; }
+        .btn-register { background: #2a9d8f; color: #fff; }
+        .btn-register:hover { background: #21867a; }
+        .msg { padding: 10px; border-radius: 5px; margin-top: 10px; font-size: 0.9em; text-align: center; }
+        .msg.error { background: #fee; color: #c00; }
+        .msg.success { background: #d4edda; color: #155724; }
+        .note { font-size: 0.85em; color: #666; text-align: center; margin-top: 15px; line-height: 1.5; }
+        .back-link { display: block; text-align: center; margin-top: 15px; color: #667eea; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h2>🔐 Login / Register</h2>
+        <input type="email" id="email" placeholder="Email" autocomplete="email">
+        <input type="password" id="password" placeholder="Password (min 6 chars)" autocomplete="current-password">
+        <button class="btn-login" onclick="doLogin()">Login</button>
+        <button class="btn-register" onclick="doRegister()">Register (New Customer)</button>
+        <div id="msg"></div>
+        <p class="note">Owner ID admin banata hai, customers khud register kar sakte hain.</p>
+        <a href="index.html" class="back-link">← Back to Shop</a>
+    </div>
+
+    <script type="module">
+        import { auth, loginUser, registerUser } from './app.js';
+        import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+        // Agar pehle se login hai toh redirect
+        onAuthStateChanged(auth, (user) => {
+            if (user) location.href = 'index.html';
+        });
+
+        const msgEl = document.getElementById('msg');
+        function showMsg(text, type = 'error') {
+            msgEl.textContent = text;
+            msgEl.className = 'msg ' + type;
+        }
+
+        window.doLogin = async () => {
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+            if (!email || !password) return showMsg('Email aur password dono daalein');
+            try {
+                await loginUser(email, password);
+                showMsg('Login successful! Redirect...', 'success');
+                setTimeout(() => location.href = 'index.html', 800);
+            } catch (e) {
+                const map = {
+                    'auth/invalid-email': 'Email sahi nahi hai',
+                    'auth/user-not-found': 'Aisa koi account nahi hai',
+                    'auth/wrong-password': 'Password galat hai',
+                    'auth/invalid-credential': 'Email ya password galat hai'
+                };
+                showMsg(map[e.code] || e.message);
+            }
+        };
+
+        window.doRegister = async () => {
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+            if (!email || !password) return showMsg('Email aur password dono daalein');
+            if (password.length < 6) return showMsg('Password kam se kam 6 characters ka ho');
+            try {
+                await registerUser(email, password);
+                showMsg('Account ban gaya! Ab login karein.', 'success');
+                document.getElementById('password').value = '';
+            } catch (e) {
+                const map = {
+                    'auth/email-already-in-use': 'Yeh email pehle se register hai',
+                    'auth/weak-password': 'Password kamzor hai (min 6 chars)',
+                    'auth/invalid-email': 'Email sahi nahi hai'
+                };
+                showMsg(map[e.code] || e.message);
+            }
+        };
+    </script>
+</body>
+</html>

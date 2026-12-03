@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - My 3D Prints</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { background: #f4f4f4; color: #333; }
+        header { background: #222; color: #fff; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        header h1 { font-size: 1.3em; }
+        nav a { color: #fff; margin-left: 15px; text-decoration: none; }
+        section { padding: 30px 20px; max-width: 1100px; margin: auto; }
+        .card { background: #fff; padding: 25px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 25px; }
+        h2 { margin-bottom: 20px; color: #333; }
+        input, textarea, select { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 5px; font-family: inherit; font-size: 1em; }
+        button { padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 5px 5px 5px 0; }
+        .btn-primary { background: #667eea; color: #fff; }
+        .btn-primary:hover { background: #5568d3; }
+        .btn-approve { background: #2a9d8f; color: #fff; }
+        .btn-dispatch { background: #f4a261; color: #fff; }
+        .btn-danger { background: #e63946; color: #fff; }
+        .order-card { background: #fff; padding: 20px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-left: 4px solid #667eea; }
+        .order-card.pending { border-left-color: #f4a261; }
+        .order-card.approved { border-left-color: #2a9d8f; }
+        .order-card.dispatched { border-left-color: #667eea; }
+        .status { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.85em; font-weight: bold; background: #eee; }
+        .status.pending { background: #fff3cd; color: #856404; }
+        .status.approved { background: #d4edda; color: #155724; }
+        .status.dispatched { background: #cce5ff; color: #004085; }
+        .screenshot-thumb { max-width: 250px; max-height: 250px; border-radius: 8px; margin: 10px 0; cursor: pointer; border: 1px solid #ddd; }
+        .product-viewer { width: 100%; height: 200px; border-radius: 8px; background: #f5f5f5; margin-top: 10px; }
+        .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 15px; margin-top: 20px; }
+        .product-item { background: #f9f9f9; border-radius: 8px; padding: 10px; }
+        #loadingState { padding: 20px; text-align: center; color: #666; }
+        #authGate { text-align: center; padding: 60px 20px; }
+        #authGate h2 { color: #e63946; }
+        #toast { position: fixed; bottom: 30px; right: 30px; padding: 15px 25px; background: #2a9d8f; color: #fff; border-radius: 8px; box-shadow: 0 5px 20px rgba(0,0,0,0.3); display: none; z-index: 9999; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🔧 Owner Dashboard</h1>
+        <nav>
+            <a href="index.html">Shop</a>
+            <span id="authStatus"></span>
+        </nav>
+    </header>
+
+    <div id="authGate" style="display:none;">
+        <h2>⛔ Access Denied</h2>
+        <p>Sirf owner hi is page ko access kar sakta hai.</p>
+        <p style="margin-top:15px;"><a href="login.html">Login karein</a> ya <a href="index.html">Shop par jaayein</a></p>
+    </div>
+
+    <div id="loadingState" style="display:none;">Checking access...</div>
+
+    <section id="mainSection" style="display:none;">
+        <h2>Naya Product Upload Karein</h2>
+        <div class="card">
+            <input type="text" id="prodName" placeholder="Product Name" required>
+            <input type="number" id="prodPrice" placeholder="Price (₹)" required>
+            <label>3D Model File (STL / OBJ / 3MF):</label>
+            <input type="file" id="prodModel" accept=".stl,.obj,.3mf" required>
+            <p style="font-size:0.85em;color:#666;margin:5px 0;">File upload ke baad preview dikhega</p>
+            <button class="btn-primary" id="uploadBtn">Upload Product</button>
+            <div id="uploadProgress" style="margin-top:10px;"></div>
+        </div>
+
+        <h2>Existing Products</h2>
+        <div id="productsList" class="product-grid"></div>
+
+        <h2 style="margin-top:40px;">Orders - Payment Verification</h2>
+        <div id="ordersList"><p>Loading orders...</p></div>
+    </section>
+
+    <div id="toast"></div>
+
+    <script type="module">
+        import { db, auth, isOwner, uploadToR2, getR2File, render3DModel, setupHeaderAuth, onUserChange } from './app.js';
+        import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        setupHeaderAuth();
+
+        const authGate = document.getElementById('authGate');
+        const mainSection = document.getElementById('mainSection');
+        const loadingState = document.getElementById('loadingState');
+        loadingState.style.display = 'block';
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            setTimeout(() => t.style.display = 'none', 3000);
+        }
+
+        onUserChange((user) => {
+            loadingState.style.display = 'none';
+            if (!user || !isOwner(user)) {
+                authGate.style.display = 'block';
+                mainSection.style.display = 'none';
+                return;
+            }
+            authGate.style.display = 'none';
+            mainSection.style.display = 'block';
+            loadProducts();
+            loadOrders();
+        });
+
+        // ---- PRODUCT UPLOAD ----
+        document.getElementById('uploadBtn').addEventListener('click', async () => {
+            const name = document.getElementById('prodName').value.trim();
+            const price = +document.getElementById('prodPrice').value;
+            const file = document.getElementById('prodModel').files[0];
+            
+            if (!name || !price || !file) return showToast('Sab fields bharein');
+            
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (!['stl', 'obj', '3mf'].includes(ext)) {
+                return showToast('Sirf STL, OBJ, ya 3MF file allowed hai');
+            }
+            
+            const btn = document.getElementById('uploadBtn');
+            btn.disabled = true;
+            btn.textContent = 'Upload ho raha hai...';
+            document.getElementById('uploadProgress').textContent = 'R2 par upload ho raha hai...';
+            
+            try {
+                const modelUrl = await uploadToR2(file, 'products');
+                await addDoc(collection(db, "products"), {
+                    name, price, modelUrl,
+                    fileType: ext,
+                    date: new Date().toISOString()
+                });
+                showToast('✅ Product upload ho gaya!');
+                document.getElementById('prodName').value = '';
+                document.getElementById('prodPrice').value = '';
+                document.getElementById('prodModel').value = '';
+                document.getElementById('uploadProgress').textContent = '';
+                loadProducts();
+            } catch (e) {
+                console.error(e);
+                showToast('❌ Upload fail: ' + e.message);
+                document.getElementById('uploadProgress').textContent = 'Error: ' + e.message;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Upload Product';
+            }
+        });
+
+        // ---- LOAD PRODUCTS ----
+        async function loadProducts() {
+            const list = document.getElementById('productsList');
+            try {
+                const q = query(collection(db, "products"), orderBy("date", "desc"));
+                const snap = await getDocs(q);
+                if (snap.empty) {
+                    list.innerHTML = '<p>Abhi koi product nahi hai.</p>';
+                    return;
+                }
+                list.innerHTML = '';
+                let idx = 0;
+                snap.forEach(d => {
+                    const p = d.data();
+                    idx++;
+                    const viewerId = `admin-viewer-${idx}`;
+                    const item = document.createElement('div');
+                    item.className = 'product-item';
+                    item.innerHTML = `
+                        <strong>${p.name}</strong> - ₹${p.price}
+                        <div class="product-viewer" id="${viewerId}"></div>
+                        <small style="color:#666;">File: ${p.fileType.toUpperCase()}</small><br>
+                        <button class="btn-danger" data-id="${d.id}">Delete</button>
+                    `;
+                    list.appendChild(item);
+                    render3DModel(viewerId, p.modelUrl, p.fileType);
+                    item.querySelector('.btn-danger').addEventListener('click', async () => {
+                        if (!confirm('Product delete karein?')) return;
+                        await deleteDoc(doc(db, "products", d.id));
+                        showToast('Product deleted');
+                        loadProducts();
+                    });
+                });
+            } catch (e) {
+                console.error(e);
+                list.innerHTML = '<p>Products load nahi ho paye.</p>';
+            }
+        }
+
+        // ---- LOAD ORDERS ----
+        async function loadOrders() {
+            const list = document.getElementById('ordersList');
+            try {
+                const q = query(collection(db, "orders"), orderBy("date", "desc"));
+                const snap = await getDocs(q);
+                if (snap.empty) {
+                    list.innerHTML = '<p>Koi order nahi hai.</p>';
+                    return;
+                }
+                let html = '';
+                snap.forEach(d => {
+                    const o = d.data();
+                    const statusClass = o.status.includes('Pending') ? 'pending' : o.status.includes('Approved') ? 'approved' : 'dispatched';
+                    html += `
+                        <div class="order-card ${statusClass}">
+                            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                                <div>
+                                    <strong>Order ID:</strong> ${d.id}<br>
+                                    <strong>Customer:</strong> ${o.name} (${o.phone})<br>
+                                    <strong>Email:</strong> ${o.userEmail || '-'}<br>
+                                    <strong>Address:</strong> ${o.address}
+                                </div>
+                                <div style="text-align:right;">
+                                    <span class="status ${statusClass}">${o.status}</span><br>
+                                    <strong style="color:#e63946;font-size:1.2em;">₹${o.total}</strong><br>
+                                    <small>${o.date ? new Date(o.date).toLocaleString() : ''}</small>
+                                </div>
+                            </div>
+                            <p style="margin-top:10px;"><strong>Items:</strong> ${o.items.map(i => i.name).join(', ')}</p>
+                            ${o.paymentScreenshotUrl ? `
+                                <p style="margin-top:10px;"><strong>Payment Screenshot:</strong></p>
+                                <div class="payment-shot" data-key="${o.paymentScreenshotUrl}">Private screenshot load ho raha hai...</div>
+                            ` : '<p style="color:#c00;">⚠️ Screenshot nahi hai</p>'}
+                            <div style="margin-top:10px;">
+                                <button class="btn-approve" data-id="${d.id}" data-action="approve">✅ Approve Payment</button>
+                                <button class="btn-dispatch" data-id="${d.id}" data-action="dispatch">🚚 Mark Dispatched</button>
+                            </div>
+                        </div>
+                    `;
+                });
+                list.innerHTML = html;
+
+                // Payment proof is private in R2; fetch it with the signed-in owner's Firebase token.
+                for (const holder of list.querySelectorAll('.payment-shot[data-key]')) {
+                    try {
+                        const blob = await getR2File(holder.dataset.key);
+                        const objectUrl = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = objectUrl;
+                        link.target = '_blank';
+                        link.rel = 'noopener';
+                        const image = document.createElement('img');
+                        image.src = objectUrl;
+                        image.className = 'screenshot-thumb';
+                        image.alt = 'Payment screenshot';
+                        link.appendChild(image);
+                        holder.replaceChildren(link);
+                    } catch (error) {
+                        holder.textContent = 'Screenshot load nahi hua: ' + error.message;
+                    }
+                }
+                
+                // Action buttons
+                list.querySelectorAll('[data-action="approve"]').forEach(b => {
+                    b.addEventListener('click', async () => {
+                        await updateDoc(doc(db, "orders", b.dataset.id), { status: "Payment Approved - Ready to Ship" });
+                        showToast('✅ Payment approved');
+                        loadOrders();
+                    });
+                });
+                list.querySelectorAll('[data-action="dispatch"]').forEach(b => {
+                    b.addEventListener('click', async () => {
+                        await updateDoc(doc(db, "orders", b.dataset.id), { status: "Dispatched" });
+                        showToast('🚚 Dispatched');
+                        loadOrders();
+                    });
+                });
+            } catch (e) {
+                console.error(e);
+                list.innerHTML = '<p>Orders load nahi ho paye. Firestore index check karein (date field).</p>';
+            }
+        }
+    </script>
+</body>
+</html>

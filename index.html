@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My 3D Prints - Custom 3D Printing</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { background: #f4f4f4; color: #333; }
+        header { background: #222; color: #fff; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        header h1 { font-size: 1.3em; }
+        nav a { color: #fff; margin-left: 15px; text-decoration: none; }
+        .hero { background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; padding: 60px 20px; text-align: center; }
+        section { padding: 40px 20px; max-width: 1200px; margin: auto; }
+        h2 { margin-bottom: 25px; color: #222; }
+        .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+        .product-card { background: #fff; border-radius: 10px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .product-card .viewer { width: 100%; height: 220px; border-radius: 8px; overflow: hidden; background: #f5f5f5; cursor: grab; }
+        .product-card .viewer:active { cursor: grabbing; }
+        .product-card h3 { margin: 10px 0; font-size: 1.1em; }
+        .product-card .price { color: #e63946; font-weight: bold; font-size: 1.2em; margin-bottom: 10px; }
+        .product-card button { background: #667eea; color: #fff; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; width: 100%; }
+        .product-card button:hover { background: #5568d3; }
+        #loading { text-align: center; padding: 20px; color: #666; }
+        #reviewForm input, #reviewForm select, #reviewForm textarea { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 5px; font-family: inherit; }
+        #reviewForm textarea { height: 80px; }
+        #reviewForm button { background: #2a9d8f; color: #fff; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; }
+        .review-card { background: #fff; padding: 15px; border-radius: 8px; margin-bottom: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+        .review-card .stars { color: #f4a261; margin: 5px 0; }
+        .support-buttons { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 999; }
+        .support-buttons a { padding: 12px 18px; border-radius: 50px; color: #fff; text-decoration: none; font-weight: bold; box-shadow: 0 3px 10px rgba(0,0,0,0.3); }
+        .whatsapp-btn { background: #25D366; }
+        .insta-btn { background: #E1306C; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🖨️ My 3D Prints</h1>
+        <nav>
+            <a href="#products">Products</a>
+            <a href="#reviews">Reviews</a>
+            <a href="checkout.html">🛒 Cart (<span id="cartCount">0</span>)</a>
+            <span id="authStatus"><a href="login.html" style="color:#fff;">Login / Register</a></span>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <h2>Custom 3D Printed Products</h2>
+        <p>Apne design ka 3D print order karein!</p>
+    </section>
+
+    <section id="products">
+        <h2>Our Products (3D Preview)</h2>
+        <p style="color:#666;margin-bottom:15px;font-size:0.9em;">🖱️ Model ko drag karke rotate karein</p>
+        <div id="loading">Products load ho rahe hain...</div>
+        <div class="product-grid" id="productGrid"></div>
+    </section>
+
+    <section id="reviews">
+        <h2>Customer Reviews ⭐</h2>
+        <div id="reviewList"><p>Reviews load ho rahe hain...</p></div>
+        
+        <h3 style="margin-top:30px;">Apna Review Dein</h3>
+        <form id="reviewForm">
+            <input type="text" id="revName" placeholder="Aapka naam" required>
+            <select id="revRating" required>
+                <option value="">Rating chunein</option>
+                <option value="5">⭐⭐⭐⭐⭐ Excellent</option>
+                <option value="4">⭐⭐⭐⭐ Good</option>
+                <option value="3">⭐⭐⭐ Average</option>
+                <option value="2">⭐⭐ Poor</option>
+                <option value="1">⭐ Bad</option>
+            </select>
+            <textarea id="revText" placeholder="Apna experience likhein..." required></textarea>
+            <button type="submit">Review Submit Karein</button>
+        </form>
+    </section>
+
+    <div class="support-buttons">
+        <a href="https://wa.me/916378168410?text=Hi,%20mujhe%203D%20print%20order%20karna%20hai" target="_blank" class="whatsapp-btn">💬 WhatsApp</a>
+        <a href="https://instagram.com/abhi.king7795" target="_blank" class="insta-btn">📸 Instagram</a>
+    </div>
+
+    <script type="module">
+        import { db, auth, addToCart, render3DModel, setupHeaderAuth, onUserChange } from './app.js';
+        import { collection, getDocs, addDoc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        setupHeaderAuth();
+
+        // ---- PRODUCTS ----
+        const productGrid = document.getElementById('productGrid');
+        const loading = document.getElementById('loading');
+        
+        async function loadProducts() {
+            try {
+                const q = query(collection(db, "products"), orderBy("date", "desc"));
+                const snap = await getDocs(q);
+                loading.style.display = 'none';
+                
+                if (snap.empty) {
+                    productGrid.innerHTML = '<p>Abhi koi product nahi hai. Owner products upload karega.</p>';
+                    return;
+                }
+                
+                productGrid.innerHTML = '';
+                let idx = 0;
+                snap.forEach((docSnap) => {
+                    const p = docSnap.data();
+                    idx++;
+                    const viewerId = `viewer-${idx}`;
+                    const card = document.createElement('div');
+                    card.className = 'product-card';
+                    card.innerHTML = `
+                        <div class="viewer" id="${viewerId}"></div>
+                        <h3>${p.name}</h3>
+                        <div class="price">₹${p.price}</div>
+                        <button class="add-btn">Add to Cart</button>
+                    `;
+                    productGrid.appendChild(card);
+                    
+                    // 3D viewer load karein
+                    render3DModel(viewerId, p.modelUrl, p.fileType);
+                    
+                    // Add to cart
+                    card.querySelector('.add-btn').addEventListener('click', () => {
+                        addToCart({ id: docSnap.id, name: p.name, price: p.price, modelUrl: p.modelUrl, fileType: p.fileType });
+                    });
+                });
+            } catch (e) {
+                console.error(e);
+                loading.textContent = 'Products load nahi ho paye. Firebase config check karein.';
+            }
+        }
+        loadProducts();
+
+        // ---- REVIEWS ----
+        const reviewList = document.getElementById('reviewList');
+        
+        async function loadReviews() {
+            try {
+                const q = query(collection(db, "reviews"), orderBy("date", "desc"));
+                const snap = await getDocs(q);
+                if (snap.empty) {
+                    reviewList.innerHTML = '<p>Abhi koi review nahi. Pehle aap dein!</p>';
+                    return;
+                }
+                let html = '';
+                snap.forEach(d => {
+                    const r = d.data();
+                    html += `
+                        <div class="review-card">
+                            <strong>${r.name}</strong>
+                            <div class="stars">${'⭐'.repeat(r.rating)}</div>
+                            <p>${r.text}</p>
+                            <small style="color:#888;">${r.date ? new Date(r.date).toLocaleDateString() : ''}</small>
+                        </div>`;
+                });
+                reviewList.innerHTML = html;
+            } catch (e) {
+                console.error(e);
+                reviewList.innerHTML = '<p>Reviews load nahi ho paye.</p>';
+            }
+        }
+        loadReviews();
+
+        document.getElementById('reviewForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const user = auth.currentUser;
+            if (!user) {
+                alert('Review dene ke liye login karein!');
+                location.href = 'login.html';
+                return;
+            }
+            try {
+                await addDoc(collection(db, "reviews"), {
+                    name: document.getElementById('revName').value,
+                    rating: +document.getElementById('revRating').value,
+                    text: document.getElementById('revText').value,
+                    userId: user.uid,
+                    date: new Date().toISOString()
+                });
+                alert('Review submit ho gaya! Dhanyavaad 🙏');
+                e.target.reset();
+                loadReviews();
+            } catch (err) {
+                console.error(err);
+                alert('Review submit nahi ho paya: ' + err.message);
+            }
+        });
+    </script>
+</body>
+</html>
